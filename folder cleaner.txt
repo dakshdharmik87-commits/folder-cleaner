@@ -1,0 +1,94 @@
+"""Sort the files in your Downloads folder into smaller folders.
+
+It shows what it will do first and moves nothing unless you type yes.
+It never deletes or replaces a file.
+
+Run:  python sort_downloads.py
+Or:   python sort_downloads.py "C:\\path\\to\\another\\folder"
+"""
+
+import stat
+import sys
+from pathlib import Path
+
+CATEGORIES = {
+    "Pictures": [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".svg"],
+    "Videos": [".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm"],
+    "Music": [".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg"],
+    "Documents": [".pdf", ".doc", ".docx", ".txt", ".xls", ".xlsx", ".ppt", ".pptx", ".csv"],
+    "Zip files": [".zip", ".rar", ".7z", ".tar", ".gz"],
+    "Installers": [".exe", ".msi", ".msix"],
+}
+
+# Files that are still downloading are left alone.
+UNFINISHED = {".crdownload", ".part", ".partial", ".tmp", ".download"}
+
+
+def category_for(file):
+    extension = file.suffix.lower()
+    for folder, extensions in CATEGORIES.items():
+        if extension in extensions:
+            return folder
+    return "Other"
+
+
+def should_skip(file):
+    if not file.is_file():
+        return True
+    if file.suffix.lower() in UNFINISHED or file.name.startswith("."):
+        return True
+    if file.resolve() == Path(__file__).resolve():
+        return True
+    attributes = getattr(file.stat(), "st_file_attributes", 0)
+    return bool(attributes & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM))
+
+
+def free_name(target):
+    """If the name is taken, add (1), (2) and so on."""
+    new_target = target
+    number = 1
+    while new_target.exists():
+        new_target = target.with_name(f"{target.stem} ({number}){target.suffix}")
+        number += 1
+    return new_target
+
+
+def main():
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "Downloads"
+    if not folder.is_dir():
+        print(f"Folder not found: {folder}")
+        return
+
+    files = sorted(f for f in folder.iterdir() if not should_skip(f))
+    if not files:
+        print("Nothing to sort.")
+        return
+
+    print(f"Plan for {folder}:\n")
+    for file in files:
+        print(f"  {file.name}  ->  {category_for(file)}")
+
+    answer = input(f"\nMove these {len(files)} files? Type yes: ")
+    if answer.strip().lower() != "yes":
+        print("OK, nothing was moved.")
+        return
+
+    moved = 0
+    for file in files:
+        try:
+            destination = folder / category_for(file)
+            destination.mkdir(exist_ok=True)
+            file.rename(free_name(destination / file.name))
+            moved += 1
+        except OSError as error:
+            print(f"Could not move {file.name}: {error}")
+
+    print(f"\nDone. Moved {moved} of {len(files)} files.")
+
+
+if __name__ == "__main__":
+    main()
+    try:
+        input("\nPress Enter to close.")
+    except EOFError:
+        pass
